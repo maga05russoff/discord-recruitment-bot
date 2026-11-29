@@ -225,6 +225,20 @@ client.on(Events.InteractionCreate,async i=>{
    const [,iid,p,pass]=i.customId.split(":");db.prepare("UPDATE answers SET passed=? WHERE interview_id=? AND position=?").run(Number(pass),Number(iid),Number(p));
    await i.update({content:`Вопрос ${p}: ${pass==="1"?"Зачёт":"Не зачёт"} сохранён.`,components:[]});return;
   }
+  if(i.isButton()&&i.customId.startsWith("memo:")){
+   if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
+   const interviewId=Number(i.customId.split(":")[1]);
+   const current=db.prepare("SELECT memo FROM interviews WHERE id=?").get(interviewId) as {memo:string|null}|undefined;
+   const modal=new ModalBuilder().setCustomId("memo_submit:"+interviewId).setTitle("Заметка о кандидате");
+   modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("memo_text").setLabel("Служебная заметка").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1000).setValue(current?.memo??"")));
+   await i.showModal(modal);return;
+  }
+  if(i.isModalSubmit()&&i.customId.startsWith("memo_submit:")){
+   if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
+   const interviewId=Number(i.customId.split(":")[1]),memo=i.fields.getTextInputValue("memo_text").trim();
+   db.prepare("UPDATE interviews SET memo=? WHERE id=?").run(memo||null,interviewId);
+   await i.reply({content:"Заметка сохранена в истории собеседования.",ephemeral:true});return;
+  }
   if(i.isButton()&&i.customId.startsWith("count:")){
    if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
    const id=Number(i.customId.split(":")[1]),a=db.prepare("SELECT COUNT(*) total,SUM(CASE WHEN passed=1 THEN 1 ELSE 0 END) score,SUM(CASE WHEN passed IS NULL THEN 1 ELSE 0 END) pending FROM answers WHERE interview_id=?").get(id) as any;
@@ -239,6 +253,10 @@ client.on(Events.InteractionCreate,async i=>{
    if(!iv||iv.result!=="passed"&&accept){await i.reply({content:"Кандидат не набрал проходной результат.",ephemeral:true});return;}
    db.prepare("UPDATE interviews SET result=? WHERE id=?").run(accept?"accepted":"rejected",id);
    db.prepare("UPDATE applications SET status=? WHERE id=?").run(accept?"accepted":"rejected",iv.application_id);
+   if(iv.voice_channel_id){
+    const voice=await i.guild!.channels.fetch(iv.voice_channel_id).catch(()=>null);
+    if(voice?.type===ChannelType.GuildVoice){await voice.permissionOverwrites.delete(iv.user_id).catch(()=>{});await voice.permissionOverwrites.delete(iv.interviewer_id).catch(()=>{});}
+   }
    if(accept){
     const modal=new ModalBuilder().setCustomId("candidateform:"+id).setTitle("Анкета кандидата");
     modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("vk").setLabel("Ссылка на страницу VK").setStyle(TextInputStyle.Short).setRequired(true)),new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("forum").setLabel("Ссылка на форум").setStyle(TextInputStyle.Short).setRequired(true)));
