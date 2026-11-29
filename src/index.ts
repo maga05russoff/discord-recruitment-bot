@@ -9,6 +9,7 @@ const cfg=(g:string)=>db.prepare("SELECT candidate_role_id,staff_role_id,applica
 const isStaff=(i:any,c:Cfg|undefined)=>Boolean(i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild))||Boolean(c?.staff_role_id&&i.member&&"roles" in i.member&&(i.member as any).roles.cache.has(c.staff_role_id));
 const questions=(g:string,t:InterviewType)=>{const saved=db.prepare("SELECT position,text FROM questions WHERE guild_id=? AND type=? ORDER BY position").all(g,t) as {position:number;text:string}[];return saved.length?saved.map(x=>x.text):DEFAULT_QUESTIONS[t];};
 const BRAND=0xB5122A;
+const VOICE_CHANNEL_IDS=["1575896144847052872","1575896216498081934","1575896255819817094"];
 const themed=(title:string,description?:string)=>new EmbedBuilder().setColor(BRAND).setTitle(title).setDescription(description).setFooter({text:"REDLINE • Система собеседований"}).setTimestamp();
 const row=(...buttons:ButtonBuilder[])=>new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
 const adminDashboard=(guildId:string,view="overview")=>{
@@ -189,7 +190,7 @@ client.on(Events.InteractionCreate,async i=>{
    if(!app||app.status!=="pending"){await i.reply({content:"Заявка уже обработана.",ephemeral:true});return;}
    if(action==="decline"){db.prepare("UPDATE applications SET status='rejected',reviewed_by=? WHERE id=?").run(i.user.id,id);await (await client.users.fetch(app.user_id)).send("Ваша заявка отклонена администрацией.").catch(()=>{});await i.update({content:"Заявка отклонена.",components:[],embeds:i.message.embeds});return;}
    db.prepare("UPDATE applications SET status='scheduled',reviewed_by=? WHERE id=?").run(i.user.id,id);
-   await client.users.send(app.user_id,"Ваша запись подтверждена. Время: "+app.interview_at+". Ожидайте начала собеседования.").catch(()=>{});
+   await client.users.fetch(app.user_id).then(u=>u.send({content:"Ваша запись подтверждена. Время: "+app.interview_at+". Заявку подтвердил администратор <@"+i.user.id+">.",allowedMentions:{users:[i.user.id]}})).catch(()=>{});
    await i.update({content:"Запись подтверждена. Кандидату отправлено уведомление.",embeds:i.message.embeds,components:[row(new ButtonBuilder().setCustomId("start:"+id).setLabel("▶ Начать собеседование").setStyle(ButtonStyle.Primary))]});return;
   }
   if(i.isButton()&&i.customId.startsWith("start:")){
@@ -198,14 +199,20 @@ client.on(Events.InteractionCreate,async i=>{
    if(!app||app.status!=="scheduled"){await i.reply({content:"Заявка не ожидает собеседования.",ephemeral:true});return;}
    const qs=questions(i.guildId,app.type as InterviewType);
    if(qs.length!==20){await i.reply({content:`Для собеседования нужно ровно 20 вопросов. Сейчас: ${qs.length}. Исправьте набор вопросов.`,ephemeral:true});return;}
-   const created=db.prepare("INSERT INTO interviews(application_id,user_id,type,interviewer_id,score,total,result) VALUES(?,?,?,?,0,20,'in_progress')").run(id,app.user_id,app.type,i.user.id);
+   let voice:any=null;
+   for(const voiceId of VOICE_CHANNEL_IDS){const candidate=await i.guild!.channels.fetch(voiceId).catch(()=>null);if(candidate?.type===ChannelType.GuildVoice&&candidate.members.size===0){voice=candidate;break;}}
+   if(!voice){await i.reply({content:"Все три голосовых канала заняты или недоступны. Освободите один и повторите запуск.",ephemeral:true});return;}
+   try{await voice.permissionOverwrites.edit(app.user_id,{ViewChannel:true,Connect:true});await voice.permissionOverwrites.edit(i.user.id,{ViewChannel:true,Connect:true,Speak:true});const staffRole=cfg(i.guildId)?.staff_role_id;if(staffRole)await voice.permissionOverwrites.edit(staffRole,{ViewChannel:true,Connect:true,Speak:true});}catch(err){console.error("Voice permissions error",err);await i.reply({content:"Не удалось настроить доступ к голосовому каналу. Проверьте права бота.",ephemeral:true});return;}
+   const created=db.prepare("INSERT INTO interviews(application_id,user_id,type,interviewer_id,score,total,result,voice_channel_id) VALUES(?,?,?,?,0,20,'in_progress',?)").run(id,app.user_id,app.type,i.user.id,voice.id);
    db.prepare("UPDATE applications SET status='interview' WHERE id=?").run(id);
    const interviewId=Number(created.lastInsertRowid);
    qs.forEach((q,n)=>db.prepare("INSERT INTO answers(interview_id,position,question,passed) VALUES(?,?,?,NULL)").run(interviewId,n+1,q));
    const embed=new EmbedBuilder().setTitle("Собеседование #"+interviewId).setDescription("Кандидат: <@"+app.user_id+">\nОтмечайте каждый вопрос через список ниже. Все 20 вопросов показаны сразу.");
    qs.forEach((q,n)=>embed.addFields({name:`Вопрос ${n+1}`,value:q.slice(0,1024)}));
    const menu=new StringSelectMenuBuilder().setCustomId("gradeq:"+interviewId).setPlaceholder("Выберите вопрос для оценки").addOptions(qs.map((q,n)=>({label:`Вопрос ${n+1}`,value:String(n+1),description:q.slice(0,90)})));
-   await i.reply({embeds:[embed],components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu),row(new ButtonBuilder().setCustomId("count:"+interviewId).setLabel("▣ Подсчитать результат").setStyle(ButtonStyle.Primary))]});return;
+   await i.reply({content:"Голосовой канал: <#"+voice.id+">. Кандидат и интервьюер получили доступ.",embeds:[embed],components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu),row(new ButtonBuilder().setCustomId("count:"+interviewId).setLabel("▣ Подсчитать результат").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("memo:"+interviewId).setLabel("✎ Заметка").setStyle(ButtonStyle.Secondary))]});
+   await client.users.fetch(app.user_id).then(u=>u.send({content:"Ваше собеседование началось. Подключитесь к голосовому каналу <#"+voice.id+">. Вас проводит <@"+i.user.id+">.",allowedMentions:{users:[i.user.id]}})).catch(()=>{});
+   return;
   }
   if(i.isStringSelectMenu()&&i.customId.startsWith("gradeq:")){
    if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
