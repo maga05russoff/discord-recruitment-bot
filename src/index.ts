@@ -50,6 +50,18 @@ const adminDashboard=(guildId:string,view="overview")=>{
 };
 
 
+const answerFields=(answers:any[])=>{
+ const lines=answers.map(a=>String(a.position)+". "+a.question+" — "+(a.passed===1?"✅ Зачёт":a.passed===0?"❌ Не зачёт":"⌛ Не оценён"));
+ const chunks:string[]=[];let current="";
+ for(const original of lines){
+  let line=original;
+  while(line.length>950){const part=line.slice(0,950);line=line.slice(950);if(current){chunks.push(current);current="";}chunks.push(part);}
+  if(current&&current.length+line.length+1>950){chunks.push(current);current="";}
+  current+=(current?"\n":"")+line;
+ }
+ if(current)chunks.push(current);
+ return (chunks.length?chunks:["Ответов пока нет."]).slice(0,25).map((value,n)=>({name:chunks.length>1?"Ответы • часть "+(n+1):"Ответы",value}));
+};
 const historyView=(guildId:string,role:string,result:string,days:string)=>{
  const where=["1=1"],params:any[]=[];
  if(role!=="all"){where.push("type=?");params.push(role);}
@@ -106,7 +118,7 @@ client.on(Events.InteractionCreate,async i=>{
    if(i.commandName==="history"){
     if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
     const user=i.options.getUser("candidate");
-    if(user){const iv=db.prepare("SELECT * FROM interviews WHERE user_id=? ORDER BY id DESC LIMIT 1").get(user.id) as any;if(!iv){await i.reply({content:"История собеседований отсутствует.",ephemeral:true});return;}const answers=db.prepare("SELECT position,question,passed FROM answers WHERE interview_id=? ORDER BY position").all(iv.id) as any[];const app=db.prepare("SELECT candidate_name,candidate_age,nickname FROM applications WHERE id=?").get(iv.application_id) as any;const detail=themed("Карточка кандидата","Кандидат: <@"+iv.user_id+">\nИмя: "+(app?.candidate_name??"—")+" • Возраст: "+(app?.candidate_age??"—")+" • Nickname: "+(app?.nickname??"—")+"\nСобеседование: "+iv.created_at+"\nДолжность: "+(iv.type==="leader"?"Лидер":"Администратор")+"\nПроводил: <@"+iv.interviewer_id+">\nРезультат: "+iv.score+"/"+iv.total+" • "+iv.result+"\nЗаметка: "+(iv.memo??"—"));detail.addFields({name:"Ответы",value:answers.map(a=>(a.position)+". "+a.question+" — "+(a.passed===1?"✅ Зачёт":a.passed===0?"❌ Не зачёт":"⌛ Не оценён")).join("\n").slice(0,3900)||"Ответов пока нет."});await i.reply({embeds:[detail],components:[row(new ButtonBuilder().setCustomId("memo:"+iv.id).setLabel("✎ Изменить заметку").setStyle(ButtonStyle.Secondary))],ephemeral:true});return;}
+    if(user){const iv=db.prepare("SELECT * FROM interviews WHERE user_id=? ORDER BY id DESC LIMIT 1").get(user.id) as any;if(!iv){await i.reply({content:"История собеседований отсутствует.",ephemeral:true});return;}const answers=db.prepare("SELECT position,question,passed FROM answers WHERE interview_id=? ORDER BY position").all(iv.id) as any[];const app=db.prepare("SELECT candidate_name,candidate_age,nickname FROM applications WHERE id=?").get(iv.application_id) as any;const detail=themed("Карточка кандидата","Кандидат: <@"+iv.user_id+">\nИмя: "+(app?.candidate_name??"—")+" • Возраст: "+(app?.candidate_age??"—")+" • Nickname: "+(app?.nickname??"—")+"\nСобеседование: "+iv.created_at+"\nДолжность: "+(iv.type==="leader"?"Лидер":"Администратор")+"\nПроводил: <@"+iv.interviewer_id+">\nРезультат: "+iv.score+"/"+iv.total+" • "+iv.result+"\nЗаметка: "+(iv.memo??"—"));detail.addFields(...answerFields(answers));await i.reply({embeds:[detail],components:[row(new ButtonBuilder().setCustomId("memo:"+iv.id).setLabel("✎ Изменить заметку").setStyle(ButtonStyle.Secondary))],ephemeral:true});return;}
     await i.reply({...historyView(i.guildId,"all","all","all"),ephemeral:true});return;
    }
    if(i.commandName==="questions"){
@@ -250,7 +262,7 @@ client.on(Events.InteractionCreate,async i=>{
    const answers=db.prepare("SELECT position,question,passed FROM answers WHERE interview_id=? ORDER BY position").all(iv.id) as any[];
    const app=db.prepare("SELECT candidate_name,candidate_age,nickname FROM applications WHERE id=?").get(iv.application_id) as any;
    const detail=themed("Карточка кандидата","Кандидат: <@"+iv.user_id+">\nИмя: "+(app?.candidate_name??"—")+" • Возраст: "+(app?.candidate_age??"—")+" • Nickname: "+(app?.nickname??"—")+"\nСобеседование: "+iv.created_at+"\nДолжность: "+(iv.type==="leader"?"Лидер":"Администратор")+"\nПроводил: <@"+iv.interviewer_id+">\nРезультат: "+iv.score+"/"+iv.total+" • "+iv.result+"\nЗаметка: "+(iv.memo??"—"));
-   detail.addFields({name:"Ответы",value:answers.map(a=>a.position+". "+a.question+" — "+(a.passed===1?"✅ Зачёт":a.passed===0?"❌ Не зачёт":"⌛ Не оценён")).join("\n").slice(0,3900)||"Ответов пока нет."});
+   detail.addFields(...answerFields(answers));
    await i.update({embeds:[detail],components:[row(new ButtonBuilder().setCustomId("memo:"+iv.id).setLabel("✎ Изменить заметку").setStyle(ButtonStyle.Secondary))]});return;
   }
   if(i.isStringSelectMenu()&&i.customId.startsWith("gradeq:")){
