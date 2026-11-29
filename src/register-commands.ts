@@ -16,7 +16,7 @@ const commands=[
  .addStringOption(o=>o.setName("message").setDescription("Текст объявления").setRequired(true).setMaxLength(1500)),
  new SlashCommandBuilder().setName("panel").setDescription("Опубликовать панель записи"),
  new SlashCommandBuilder().setName("applications").setDescription("Открыть или закрыть набор").addStringOption(o=>o.setName("state").setDescription("Состояние набора").setRequired(true).addChoices({name:"Открыть",value:"open"},{name:"Закрыть",value:"close"})),
- new SlashCommandBuilder().setName("history").setDescription("История собеседований кандидата").addUserOption(o=>o.setName("candidate").setDescription("Кандидат").setRequired(true)),
+ new SlashCommandBuilder().setName("history").setDescription("История собеседований с фильтрами").addUserOption(o=>o.setName("candidate").setDescription("Сразу открыть карточку кандидата").setRequired(false)),
  new SlashCommandBuilder().setName("questions").setDescription("Управление вопросами")
  .addSubcommand(s=>s.setName("list").setDescription("Показать вопросы").addStringOption(o=>o.setName("type").setDescription("Тип").setRequired(true).addChoices({name:"Администратор",value:"admin"},{name:"Лидер",value:"leader"})))
  .addSubcommand(s=>s.setName("add").setDescription("Добавить вопрос").addStringOption(o=>o.setName("type").setDescription("Тип").setRequired(true).addChoices({name:"Администратор",value:"admin"},{name:"Лидер",value:"leader"})).addStringOption(o=>o.setName("text").setDescription("Текст вопроса").setRequired(true)))
