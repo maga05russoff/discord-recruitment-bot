@@ -49,6 +49,20 @@ const adminDashboard=(guildId:string,view="overview")=>{
  return {embeds:[embed],components:[controls,deleteControl]};
 };
 
+
+const historyView=(guildId:string,role:string,result:string,days:string)=>{
+ const where=["1=1"],params:any[]=[];
+ if(role!=="all"){where.push("type=?");params.push(role);}
+ if(result!=="all"){where.push("result=?");params.push(result);}
+ if(days!=="all"){where.push("created_at>=datetime('now', ?)");params.push("-"+days+" days");}
+ const rows=db.prepare("SELECT user_id,MAX(id) latest_id,COUNT(*) n FROM interviews WHERE "+where.join(" AND ")+" GROUP BY user_id ORDER BY latest_id DESC LIMIT 25").all(...params) as any[];
+ const opts=rows.map(x=>({label:String(x.user_id).slice(0,100),value:String(x.user_id),description:"Собеседований: "+x.n}));
+ const candidates=new StringSelectMenuBuilder().setCustomId("history_candidate:"+role+":"+result+":"+days).setPlaceholder("Выберите кандидата").addOptions(opts.length?opts:[{label:"История пуста",value:"none"}]).setDisabled(!opts.length);
+ const r1=new StringSelectMenuBuilder().setCustomId("history_role:"+result+":"+days).setPlaceholder("Фильтр: должность").addOptions({label:"Все должности",value:"all"},{label:"Администратор",value:"admin"},{label:"Лидер",value:"leader"});
+ const r2=new StringSelectMenuBuilder().setCustomId("history_result:"+role+":"+days).setPlaceholder("Фильтр: результат").addOptions({label:"Любой результат",value:"all"},{label:"Пройдено",value:"passed"},{label:"Не пройдено",value:"failed"},{label:"Принят",value:"accepted"},{label:"Отклонён",value:"rejected"});
+ const r3=new StringSelectMenuBuilder().setCustomId("history_date:"+role+":"+result).setPlaceholder("Фильтр: период").addOptions({label:"За всё время",value:"all"},{label:"Последние 7 дней",value:"7"},{label:"Последние 30 дней",value:"30"},{label:"Последние 90 дней",value:"90"});
+ return {embeds:[themed("📚 ИСТОРИЯ СОБЕСЕДОВАНИЙ","Выберите фильтры, затем кандидата. Найдено кандидатов: "+rows.length)],components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(r1),new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(r2),new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(r3),new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(candidates)]};
+};
 client.once(Events.ClientReady,c=>console.log("Бот запущен: "+c.user.tag));
 client.on(Events.InteractionCreate,async i=>{
  try{
@@ -91,9 +105,9 @@ client.on(Events.InteractionCreate,async i=>{
    }
    if(i.commandName==="history"){
     if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
-    const user=i.options.getUser("candidate",true);
-    const list=db.prepare("SELECT id,type,score,total,result,created_at FROM interviews WHERE user_id=? ORDER BY id DESC LIMIT 10").all(user.id) as any[];
-    await i.reply({content:list.length?list.map(x=>`#${x.id} · ${x.type==="leader"?"Лидер":"Администратор"} · ${x.score}/${x.total} · ${x.result} · ${x.created_at}`).join("\n"):"История собеседований отсутствует.",ephemeral:true});return;
+    const user=i.options.getUser("candidate");
+    if(user){const iv=db.prepare("SELECT * FROM interviews WHERE user_id=? ORDER BY id DESC LIMIT 1").get(user.id) as any;if(!iv){await i.reply({content:"История собеседований отсутствует.",ephemeral:true});return;}const answers=db.prepare("SELECT position,question,passed FROM answers WHERE interview_id=? ORDER BY position").all(iv.id) as any[];const app=db.prepare("SELECT candidate_name,candidate_age,nickname FROM applications WHERE id=?").get(iv.application_id) as any;const detail=themed("Карточка кандидата","Кандидат: <@"+iv.user_id+">\nИмя: "+(app?.candidate_name??"—")+" • Возраст: "+(app?.candidate_age??"—")+" • Nickname: "+(app?.nickname??"—")+"\nСобеседование: "+iv.created_at+"\nДолжность: "+(iv.type==="leader"?"Лидер":"Администратор")+"\nПроводил: <@"+iv.interviewer_id+">\nРезультат: "+iv.score+"/"+iv.total+" • "+iv.result+"\nЗаметка: "+(iv.memo??"—"));detail.addFields({name:"Ответы",value:answers.map(a=>(a.position)+". "+a.question+" — "+(a.passed===1?"✅ Зачёт":a.passed===0?"❌ Не зачёт":"⌛ Не оценён")).join("\n").slice(0,3900)||"Ответов пока нет."});await i.reply({embeds:[detail],components:[row(new ButtonBuilder().setCustomId("memo:"+iv.id).setLabel("✎ Изменить заметку").setStyle(ButtonStyle.Secondary))],ephemeral:true});return;}
+    await i.reply({...historyView(i.guildId,"all","all","all"),ephemeral:true});return;
    }
    if(i.commandName==="questions"){
     if(!i.guildId||!isStaff(i,cfg(i.guildId))){await i.reply({content:"Только для администрации.",ephemeral:true});return;}
