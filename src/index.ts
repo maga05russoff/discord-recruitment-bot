@@ -10,7 +10,7 @@ const isStaff=(i:any,c:Cfg|undefined)=>Boolean(i.memberPermissions?.has(Permissi
 const questions=(g:string,t:InterviewType)=>{const saved=db.prepare("SELECT position,text FROM questions WHERE guild_id=? AND type=? ORDER BY position").all(g,t) as {position:number;text:string}[];return saved.length?saved.map(x=>x.text):DEFAULT_QUESTIONS[t];};
 const BRAND=0xB5122A;
 const VOICE_CHANNEL_IDS=["1575896144847052872","1575896216498081934","1575896255819817094"];
-const themed=(title:string,description?:string)=>new EmbedBuilder().setColor(BRAND).setTitle(title).setDescription(description).setFooter({text:"REDLINE • Система собеседований"}).setTimestamp();
+const themed=(title:string,description?:string)=>new EmbedBuilder().setColor(BRAND).setTitle(title).setDescription(description ?? null).setFooter({text:"REDLINE • Система собеседований"}).setTimestamp();
 const row=(...buttons:ButtonBuilder[])=>new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
 const adminDashboard=(guildId:string,view="overview")=>{
  const counts=db.prepare("SELECT status,COUNT(*) n FROM applications WHERE guild_id=? GROUP BY status").all(guildId) as {status:string;n:number}[];
